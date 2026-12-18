@@ -31,6 +31,10 @@ The summary screen lists every attempt with its forecast and result. Students ca
 
 This activity has been audited against WCAG 2.2 Level AA, and against WCAG 2.1 Level AA including 4.1.1 Parsing. It conforms to both. The full conformance report, with measured contrast ratios and the ADA Title II statement, is in [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
+### Tests
+
+The compliance engine in `app.js` has dependency-free Node tests. Run them from the repository root with `node tests/model-tests.cjs`.
+
 ### License and Citation
 
 The source code for this web application is licensed under the [MIT License](LICENSE). You are free to use, modify, and distribute the software.
