@@ -9,6 +9,8 @@
 // on the cash-out; 1,000 GP fee on the rollover), not copied from app.js.
 
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const vm = require('node:vm');
 const { test } = require('node:test');
 const M = require('../app.js');
 
@@ -214,4 +216,150 @@ test('evaluating a plan does not change the shared scenario or formulas', () => 
   const before = JSON.stringify([M.BASE_SCENARIO, M.CREW, M.FORMULAS]);
   for (const key of Object.keys(M.FORMULAS)) M.evaluatePlan(key, 'tortuga');
   assert.equal(JSON.stringify([M.BASE_SCENARIO, M.CREW, M.FORMULAS]), before);
+});
+
+// Give each voyage its own page state. Run the real event handlers with just
+// the controls they use. The browser supplies the number field's validity.
+function startVoyage() {
+  const elements = new Map();
+  function element(value = '') {
+    const handlers = {};
+    return {
+      value, validity: { valid: true },
+      addEventListener(type, handler) { handlers[type] = handler; },
+      fire(type) { handlers[type](); },
+      classList: { add() {}, remove() {} },
+      nextElementSibling: { appendChild() {} },
+      querySelector: () => element(),
+      setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
+    };
+  }
+  function get(id) {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  }
+  const formulas = Object.keys(M.FORMULAS).map(element);
+  const distributions = Object.keys(M.DISTRIBUTIONS).map(element);
+  const document = {
+    ...element(),
+    getElementById: get,
+    createElement: () => element(),
+    querySelectorAll: selector => ({
+      'input[name="formula"]': formulas,
+      'input[name="distribution"]': distributions,
+    })[selector],
+  };
+  const source = readFileSync(require.resolve('../app.js'), 'utf8');
+  vm.runInNewContext(source, { document, window: {} }, { filename: 'app.js' });
+  document.fire('DOMContentLoaded');
+  function choose(group, value) {
+    const input = group.find(el => el.value === value);
+    input.checked = true;
+    input.fire('change');
+  }
+  return {
+    get, formulas, distributions,
+    plan(formula, distribution) {
+      choose(formulas, formula);
+      choose(distributions, distribution);
+    },
+    forecast(status, net, valid = true) {
+      get('predictionStatus').value = status;
+      get('predictionStatus').fire('change');
+      get('predictionNet').value = net;
+      get('predictionNet').validity.valid = valid;
+      get('predictionNet').fire('input');
+    },
+    commit() { get('finalizeBtn').fire('click'); },
+    replay() { get('playAgainBtn').fire('click'); },
+    summary() {
+      get('toSummary').fire('click');
+      return get('summary').textContent.split('\n\n').slice(1);
+    },
+  };
+}
+
+test('only a complete forecast can commit, and a zero estimate counts exactly once', () => {
+  const page = startVoyage();
+  const button = page.get('finalizeBtn');
+  assert.equal(page.get('predictionNet').disabled, true);
+  page.plan('prorata', 'bury');
+  assert.equal(page.get('predictionNet').disabled, false);
+  // Invoke the handler directly to check its guard even on a disabled button.
+  for (const forecast of [['', '39000'], ['safe', ''], ['safe', '-1', false]]) {
+    page.forecast(...forecast);
+    assert.equal(button.disabled, true);
+    page.commit();
+  }
+  page.forecast('mutiny', '0');
+  assert.equal(button.disabled, false);
+  page.commit();
+  // The game section is hidden after commitment. A repeated event must
+  // still leave just one record in the discussion summary.
+  page.commit();
+  const attempts = page.summary();
+  assert.equal(attempts.length, 1);
+  assert.match(attempts[0], /Forecast Mutiny \(fail\), 0 GP \| Actual Pass, 39,000 GP net/);
+});
+
+test('replay clears both choices and the forecast while preserving the first record', () => {
+  const page = startVoyage();
+  page.plan('disparity', 'tortuga');
+  page.forecast('safe', '45000');
+  page.commit();
+  const [first] = page.summary();
+  page.replay();
+  assert.ok([...page.formulas, ...page.distributions].every(input => !input.checked));
+  for (const id of ['predictionStatus', 'predictionNet']) {
+    assert.equal(page.get(id).value, '');
+    assert.equal(page.get(id).disabled, true);
+  }
+  page.plan('ageweight', 'bury');
+  assert.equal(page.get('finalizeBtn').disabled, true);
+  page.forecast('top-heavy', '100000');
+  assert.equal(page.get('finalizeBtn').disabled, false);
+  page.commit();
+  assert.match(page.get('attemptLabel').textContent, /^Attempt 2\b/);
+  const attempts = page.summary();
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0], first);
+  assert.match(attempts[1], /Forecast Top-Heavy pass, 100,000 GP \| Actual Top-Heavy pass, 57,000 GP net/);
+});
+
+test('the discussion summary separates cash, retirement and forfeiture across three attempts', () => {
+  const page = startVoyage();
+  page.plan('disparity', 'tortuga');
+  page.forecast('safe', '45000');
+  page.commit();
+  page.replay();
+  page.plan('prorata', 'bury');
+  page.forecast('mutiny', '0');
+  page.commit();
+  page.replay();
+  page.plan('officers', 'bury');
+  page.forecast('top-heavy', '57000');
+  page.commit();
+
+  const attempts = page.summary();
+  assert.equal(attempts.length, 3);
+  const [cash, rollover, failed] = attempts;
+  // The 1,000 GP transfer leaves 49,000 GP subject to the 10% penalty.
+  assert.match(cash, /^Attempt 1 \| Permitted Disparity \| Cash out in Tortuga/);
+  assert.match(cash, /Forecast Pass, 45,000 GP \| Actual Top-Heavy pass, 44,100 GP net/);
+  assert.match(cash, /HCE share 64% to 63% \| Captain to Swabs 1,000 GP/);
+  assert.match(cash, /Allocation \(GP\) \| Captain 49,000, First Mate 14,000, Swabs 3,000, Deckhands 34,000/);
+  assert.match(cash, /Charge 4,900 GP \| Cash now 44,100 GP \| Retirement 0 GP/);
+
+  assert.match(rollover, /^Attempt 2 \| Standard Pro-Rata \| Bury the Treasure/);
+  assert.match(rollover, /Forecast Mutiny \(fail\), 0 GP \| Actual Pass, 39,000 GP net/);
+  assert.match(rollover, /HCE share 60% to 60% \| Captain to Swabs 0 GP/);
+  assert.match(rollover, /Charge 1,000 GP \| Cash now 0 GP \| Retirement 39,000 GP/);
+
+  // After the 2,000 GP transfer the officers still hold 70%, so the
+  // Captain loses the full adjusted share even with a rollover selected.
+  assert.match(failed, /^Attempt 3 \| Officers' Premium \| Bury the Treasure/);
+  assert.match(failed, /Forecast Top-Heavy pass, 57,000 GP \| Actual Mutiny \(fail\), 0 GP net/);
+  assert.match(failed, /HCE share 72% to 70% \| Captain to Swabs 2,000 GP/);
+  assert.match(failed, /Rejected proposal \(GP\) \| Captain 58,000, First Mate 12,000, Swabs 3,000, Deckhands 27,000/);
+  assert.match(failed, /Forfeit 58,000 GP \| Cash now 0 GP \| Retirement 0 GP/);
 });
