@@ -224,15 +224,21 @@ function startVoyage() {
   const elements = new Map();
   function element(value = '') {
     const handlers = {};
-    return {
+    const el = {
       value, validity: { valid: true },
       addEventListener(type, handler) { handlers[type] = handler; },
       fire(type) { handlers[type](); },
-      classList: { add() {}, remove() {} },
+      hidden: false,
+      classList: {
+        add() { el.hidden = true; },
+        remove() { el.hidden = false; },
+        toggle(_, force) { el.hidden = force; },
+      },
       nextElementSibling: { appendChild() {} },
       querySelector: () => element(),
       setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
     };
+    return el;
   }
   function get(id) {
     if (!elements.has(id)) elements.set(id, element());
@@ -272,6 +278,7 @@ function startVoyage() {
     },
     commit() { get('finalizeBtn').fire('click'); },
     replay() { get('playAgainBtn').fire('click'); },
+    returnToSummary() { get('returnToSummaryBtn').fire('click'); },
     summary() {
       get('toSummary').fire('click');
       return get('summary').textContent.split('\n\n').slice(1);
@@ -362,4 +369,36 @@ test('the discussion summary separates cash, retirement and forfeiture across th
   assert.match(failed, /HCE share 72% to 70% \| Captain to Swabs 2,000 GP/);
   assert.match(failed, /Rejected proposal \(GP\) \| Captain 58,000, First Mate 12,000, Swabs 3,000, Deckhands 27,000/);
   assert.match(failed, /Forfeit 58,000 GP \| Cash now 0 GP \| Retirement 0 GP/);
+});
+
+test('a student can leave an unstarted replay and return to the summary without adding an attempt', () => {
+  const page = startVoyage();
+  const back = page.get('returnToSummaryBtn');
+  // The markup hides the button until a first attempt is recorded.
+  const html = readFileSync(require.resolve('../index.html'), 'utf8');
+  assert.match(html, /class="[^"]*\bhidden\b[^"]*" id="returnToSummaryBtn"/);
+  page.plan('disparity', 'tortuga');
+  page.forecast('top-heavy', '44100');
+  page.commit();
+  const [first] = page.summary();
+  page.replay();
+  assert.equal(back.hidden, false);
+  assert.equal(page.get('sec-results').hidden, true);
+  // Half-finished choices in the abandoned replay are discarded.
+  page.plan('prorata', 'bury');
+  page.returnToSummary();
+  assert.equal(page.get('sec-game').hidden, true);
+  assert.equal(page.get('sec-results').hidden, false);
+  assert.equal(page.get('sec-summary').hidden, false);
+  assert.deepEqual(page.get('summary').textContent.split('\n\n').slice(1), [first]);
+  // A later replay is still Attempt 2.
+  page.replay();
+  page.plan('prorata', 'bury');
+  page.forecast('mutiny', '0');
+  page.commit();
+  assert.match(page.get('attemptLabel').textContent, /^Attempt 2\b/);
+  const attempts = page.summary();
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0], first);
+  assert.match(attempts[1], /^Attempt 2 \| Standard Pro-Rata \| Bury the Treasure/);
 });

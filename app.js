@@ -418,8 +418,25 @@ function resetCurrentAttempt(startNewAttempt = false) {
   document.querySelectorAll('input[name="distribution"]').forEach((el) => { el.checked = false; });
   $("predictionStatus").value = "";
   $("predictionNet").value = "";
+  $("returnToSummaryBtn").classList.toggle("hidden", state.attempts.length === 0);
   updatePredictionPanel();
   updateFinalizeButton();
+}
+
+// Leave an unstarted replay without recording it and restore the page as it
+// was before the replay: the last audit and the summary. The next replay
+// reuses the attempt number this one would have taken.
+function returnToSummary() {
+  if (state.attempts.length === 0) return;
+  trackEvent("return-to-summary", "Left a replay without recording it");
+  resetCurrentAttempt();
+  state.attemptNumber = state.attempts.length;
+  state.committed = true;
+  updateFinalizeButton();
+  hide("sec-game");
+  show("sec-results");
+  renderSummary();
+  openSection("sec-summary");
 }
 
 function commitAttempt() {
@@ -477,6 +494,7 @@ if (typeof document !== "undefined") {
     $("predictionStatus").addEventListener("change", updateCommitReadiness);
     $("predictionNet").addEventListener("input", updateCommitReadiness);
     $("finalizeBtn").addEventListener("click", commitAttempt);
+    $("returnToSummaryBtn").addEventListener("click", returnToSummary);
 
     $("playAgainBtn").addEventListener("click", () => {
       trackEvent("play-again", "Started a new recorded attempt");
