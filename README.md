@@ -33,7 +33,7 @@ This activity has been audited against WCAG 2.2 Level AA, and against WCAG 2.1 L
 
 ### Tests
 
-The compliance engine in `app.js` has dependency-free Node tests. Run them from the repository root with `node tests/model-tests.cjs`.
+Dependency-free Node tests cover the compliance engine in `app.js`, the audit screen, the discussion summary, and whether the rules printed in `index.html` match the ones the code applies. Run them from the repository root with `node tests/model-tests.cjs`.
 
 ### License and Citation
 
