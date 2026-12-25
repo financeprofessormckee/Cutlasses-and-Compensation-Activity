@@ -231,14 +231,25 @@ function updatePredictionPanel() {
     : "Choose one formula and one distribution. The audit remains sealed while you decide.";
 }
 
+// Name whatever the student still has to do before the forecast can be committed.
+function nextStepHint() {
+  if (!state.formula && !state.distribution) return "Choose both levers, then make your forecast.";
+  if (!state.formula) return "Next, choose an allocation formula.";
+  if (!state.distribution) return "Next, choose how the Captain takes his share.";
+  const needsNet = !Number.isFinite(state.predictionNet);
+  if (!state.predictionStatus) {
+    return "Next, predict how the crew will react" + (needsNet ? " and the Captain's net gold." : ".");
+  }
+  return needsNet ? "Next, predict the Captain's net gold."
+    : "Forecast entered. Commit when you are ready to reveal the audit.";
+}
+
 function updateFinalizeButton() {
   const ready = state.formula && state.distribution && state.predictionStatus && Number.isFinite(state.predictionNet);
   $("finalizeBtn").disabled = !ready || state.committed;
   $("finalizeHint").textContent = state.committed
     ? "This attempt is committed. Start a new recorded attempt to try another strategy."
-    : ready
-      ? "Forecast entered. Commit when you are ready to reveal the audit."
-      : "Choose both levers, then predict the compliance state and Captain's net gold.";
+    : nextStepHint();
 }
 
 function updateCommitReadiness() {
@@ -310,7 +321,7 @@ function explainResult({ allocation: a, distribution: d }) {
     reasons.push(`The Captain and First Mate initially claimed ${gross} of the gold. The Captain had to transfer ${fmtGP(a.topHeavyAdjustment)} to the Swabs to meet the ${minimum} minimum.`);
     const final = fmtPct(a.hcePctFinal);
     if (a.mutiny) {
-      reasons.push(`The officers still claimed ${final}, enough to trigger mutiny. The Captain forfeited the entire ${fmtGP(d.deduction)} share.`);
+      reasons.push(`The officers still claimed ${final}, enough to trigger mutiny. The plan failed nondiscrimination because too much went to the highly compensated employees. The Captain forfeited the entire ${fmtGP(d.deduction)} share.`);
       return reasons.join(" ");
     }
     reasons.push(`That brought the officers’ share down to ${final}, below the ${limit} mutiny threshold.`);
@@ -361,7 +372,8 @@ function formatAttempt(record, index) {
     "Attempt " + (index + 1) + " | " + FORMULAS[a.formulaKey].label + " | " + DISTRIBUTIONS[d.distributionKey].label,
     "Forecast " + predictionLabel(record.predictionStatus) + ", " + fmtGP(record.predictionNet) +
       " | Actual " + predictionLabel(status) + ", " + fmtGP(d.net) + " net",
-    "HCE share " + fmtPct(a.hcePctGross) + " to " + fmtPct(a.hcePctFinal) +
+    "HCE share " + fmtPct(a.hcePctGross) +
+      (a.topHeavyAdjustment ? " before the transfer, " + fmtPct(a.hcePctFinal) + " after" : "") +
       " | Captain to Swabs " + fmtGP(a.topHeavyAdjustment),
     (a.mutiny ? "Rejected proposal" : "Allocation") + " (GP) | Captain " + gold(crew.captain) +
       ", First Mate " + gold(crew.mate) + ", Swabs " + gold(crew.swabs) + ", Deckhands " + gold(crew.deckhands),
@@ -451,6 +463,15 @@ function commitAttempt() {
   openSection("sec-results", $("resultHeadline"));
 }
 
+// The second click of a double-click can land on a button that the first click
+// has just brought under the pointer. Only the first click counts.
+function onFirstClick(id, handler) {
+  $(id).addEventListener("click", (event) => {
+    if (event && event.detail > 1) return;
+    handler();
+  });
+}
+
 function openSection(id, target = $(id).querySelector("h2")) {
   show(id);
   target.tabIndex = -1;
@@ -471,6 +492,8 @@ if (typeof document !== "undefined") {
 
     $("beginBtn").addEventListener("click", () => {
       trackEvent("start", "Set sail (began game)");
+      // A browser can refill the choices when a tab is reopened, without telling the script.
+      resetCurrentAttempt();
       hide("sec-welcome");
       openSection("sec-game");
     });
@@ -496,15 +519,17 @@ if (typeof document !== "undefined") {
     $("finalizeBtn").addEventListener("click", commitAttempt);
     $("returnToSummaryBtn").addEventListener("click", returnToSummary);
 
-    $("playAgainBtn").addEventListener("click", () => {
+    const playAgain = () => {
       trackEvent("play-again", "Started a new recorded attempt");
       hide("sec-results");
       hide("sec-summary");
       resetCurrentAttempt(true);
       openSection("sec-game");
-    });
+    };
+    onFirstClick("playAgainBtn", playAgain);
+    onFirstClick("summaryPlayAgainBtn", playAgain);
 
-    $("toSummary").addEventListener("click", () => {
+    onFirstClick("toSummary", () => {
       renderSummary();
       openSection("sec-summary");
     });

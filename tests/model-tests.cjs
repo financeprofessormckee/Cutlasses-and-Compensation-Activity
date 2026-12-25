@@ -235,7 +235,7 @@ function startVoyage({ window = {}, navigator = {} } = {}) {
     const el = {
       value, validity: { valid: true }, disabled: /\sdisabled\b/.test(tag),
       addEventListener(type, handler) { handlers[type] = handler; },
-      fire(type) { return handlers[type](); },
+      fire(type, event) { return handlers[type](event); },
       hidden: /class="[^"]*\bhidden\b/.test(tag),
       classList: {
         add(name) { if (name === 'hidden') el.hidden = true; },
@@ -376,20 +376,20 @@ test('the discussion summary separates cash, retirement and forfeiture across th
   // The 1,000 GP transfer leaves 49,000 GP subject to the 10% penalty.
   assert.match(cash, /^Attempt 1 \| Permitted Disparity \| Cash out in Tortuga/);
   assert.match(cash, /Forecast Pass, 45,000 GP \| Actual Top-Heavy pass, 44,100 GP net/);
-  assert.match(cash, /HCE share 64% to 63% \| Captain to Swabs 1,000 GP/);
+  assert.match(cash, /HCE share 64% before the transfer, 63% after \| Captain to Swabs 1,000 GP/);
   assert.match(cash, /Allocation \(GP\) \| Captain 49,000, First Mate 14,000, Swabs 3,000, Deckhands 34,000/);
   assert.match(cash, /Charge 4,900 GP \| Cash now 44,100 GP \| Retirement 0 GP/);
 
   assert.match(rollover, /^Attempt 2 \| Standard Pro-Rata \| Bury the Treasure/);
   assert.match(rollover, /Forecast Mutiny \(fail\), 0 GP \| Actual Pass, 39,000 GP net/);
-  assert.match(rollover, /HCE share 60% to 60% \| Captain to Swabs 0 GP/);
+  assert.match(rollover, /HCE share 60% \| Captain to Swabs 0 GP/);
   assert.match(rollover, /Charge 1,000 GP \| Cash now 0 GP \| Retirement 39,000 GP/);
 
   // After the 2,000 GP transfer the officers still hold 70%, so the
   // Captain loses the full adjusted share even with a rollover selected.
   assert.match(failed, /^Attempt 3 \| Officers' Premium \| Bury the Treasure/);
   assert.match(failed, /Forecast Top-Heavy pass, 57,000 GP \| Actual Mutiny \(fail\), 0 GP net/);
-  assert.match(failed, /HCE share 72% to 70% \| Captain to Swabs 2,000 GP/);
+  assert.match(failed, /HCE share 72% before the transfer, 70% after \| Captain to Swabs 2,000 GP/);
   assert.match(failed, /Rejected proposal \(GP\) \| Captain 58,000, First Mate 12,000, Swabs 3,000, Deckhands 27,000/);
   assert.match(failed, /Forfeit 58,000 GP \| Cash now 0 GP \| Retirement 0 GP/);
 });
@@ -679,7 +679,7 @@ test('the explanation gives the rule that decided each plan, with its figures', 
     // 58 + 10 = 68%, and the Swabs already have 12,000 GP.
     ageweight: [['68%', '70%', '3,000 GP'], /68% .*below the 70%.*no gold changed hands/],
     // 60 + 12 = 72%. The Swabs' 1,000 GP is 2,000 short. (58,000 + 12,000) / 100,000 = 70%.
-    officers: [['72%', '2,000 GP', '3,000 GP', '70%'], /transfer 2,000 GP to the Swabs.* 70%, enough to trigger mutiny/],
+    officers: [['72%', '2,000 GP', '3,000 GP', '70%'], /transfer 2,000 GP to the Swabs.* 70%, enough to trigger mutiny.*failed nondiscrimination/],
   };
   for (const [key, dist] of OUTCOMES) {
     const page = startVoyage();
@@ -895,6 +895,55 @@ test('the usage counts say what was pressed, never what was chosen or forecast',
     [['start', true], ['complete', true], ['copy-summary', true], ['play-again', true]]);
   assert.deepEqual(await countsFor('ageweight', 'bury', 'top-heavy', '57000'), counts);
   assert.deepEqual(await countsFor('officers', 'bury', 'safe', '100000'), counts);
+});
+
+test('setting sail clears choices the browser refilled when it reopened the tab', () => {
+  const page = startVoyage();
+  // A reopened tab can check the cards itself, without a change event.
+  page.formulas[0].checked = page.distributions[0].checked = true;
+  page.get('predictionNet').value = '36000';
+  page.begin();
+  assert.ok([...page.formulas, ...page.distributions].every(input => !input.checked));
+  assert.equal(page.get('predictionNet').value, '');
+  page.plan('prorata', 'tortuga');
+  assert.equal(page.get('predictionNet').disabled, false);
+});
+
+test('the hint names what is still missing', () => {
+  const page = startVoyage();
+  const hint = () => page.get('finalizeHint').textContent;
+  assert.match(hint(), /^Choose both levers/);
+  page.choose(page.formulas, 'prorata');
+  assert.match(hint(), /^Next, choose how the Captain takes his share/);
+  page.choose(page.distributions, 'tortuga');
+  assert.match(hint(), /^Next, predict how the crew will react and the Captain's net gold/);
+  page.forecast('', '36000');
+  assert.equal(hint(), 'Next, predict how the crew will react.');
+  page.forecast('safe', '');
+  assert.equal(hint(), "Next, predict the Captain's net gold.");
+  page.forecast('safe', '36000');
+  assert.match(hint(), /^Forecast entered/);
+});
+
+test('the second click of a double-click on Commit does not skip the audit', () => {
+  const page = startVoyage();
+  page.plan('ageweight', 'tortuga');
+  page.forecast('top-heavy', '52200');
+  page.commit();
+  for (const id of ['playAgainBtn', 'toSummary', 'summaryPlayAgainBtn']) page.get(id).fire('click', { detail: 2 });
+  assert.deepEqual(['sec-game', 'sec-results', 'sec-summary'].map(id => page.get(id).hidden), [true, false, true]);
+  // A keyboard press reports a detail of 0.
+  page.get('toSummary').fire('click', { detail: 0 });
+  assert.equal(page.get('sec-summary').hidden, false);
+  page.get('summaryPlayAgainBtn').fire('click', { detail: 1 });
+  assert.deepEqual(['sec-game', 'sec-results', 'sec-summary'].map(id => page.get(id).hidden), [false, true, true]);
+});
+
+test('the forecast steps come before the forecast fields, outside the sealed audit', () => {
+  const at = text => { const i = markup.indexOf(text); assert.ok(i > 0, text); return i; };
+  assert.ok(at('class="sealed-steps"') > at('id="predictionLabel"'));
+  assert.ok(at('class="sealed-steps"') < at('id="predictionStatus"'));
+  assert.ok(at('id="attemptLabel"') < at('id="resultMath"'), 'the plan is named outside Show the math');
 });
 
 test('a usage counter that fails does not stop the voyage', () => {

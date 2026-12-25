@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Raleway:ital,wght@0,400;0,500;0,600;1,400&amp;family=Lato:ital,wght@0,400;0,700;1,400&amp;display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="assets/cob-brand.css" />
-  <link rel="stylesheet" href="styles.css?v=voyage3" />
+  <link rel="stylesheet" href="styles.css?v=voyage4" />
   <!-- Anonymous, cookieless aggregate usage counts (GoatCounter). -->
   <script data-goatcounter="https://epzmckee.goatcounter.com/count"
           async src="https://gc.zgo.at/count.js"></script>
@@ -186,6 +186,15 @@
             <h4 class="lever-h4" id="predictionLabel">Phase 3 · Make Your Forecast</h4>
             <p class="lever-help" id="predictionChoice">Choose one formula and one distribution. The audit remains sealed while you decide.</p>
 
+            <p class="lever-help">To work out your forecast:</p>
+            <ol class="sealed-steps">
+              <li>Add the Captain&rsquo;s and First Mate&rsquo;s starting shares.</li>
+              <li>If the HCEs&rsquo; share is above 60%, transfer any shortfall below 3,000 GP to the Swabs from the Captain.</li>
+              <li>Recalculate the HCE share. At 70% or more, choose Mutiny and enter zero.</li>
+              <li>Otherwise choose Top-Heavy pass if the starting share exceeded 60%, or Pass at 60% or below.
+                Subtract the penalty or fee from the Captain&rsquo;s adjusted allocation to find net gold.</li>
+            </ol>
+
             <label class="field-label" for="predictionStatus">Predict how the crew will react</label>
             <select id="predictionStatus" disabled>
               <option value="">Choose a forecast&hellip;</option>
@@ -204,7 +213,7 @@
           <button class="btn" id="finalizeBtn" disabled>Commit Forecast and Reveal Audit</button>
           <button class="btn btn-ghost hidden" id="returnToSummaryBtn" type="button">Return to Discussion Summary</button>
           <p class="lever-finalize-hint small" id="finalizeHint" role="status">
-            Choose both levers, then predict the compliance state and Captain&rsquo;s net gold.
+            Choose both levers, then make your forecast.
           </p>
         </div>
 
@@ -215,13 +224,6 @@
           <div class="audit-empty">
             A Top-Heavy warning alone does not sink the plan. Check the final HCE share after any transfer.
           </div>
-          <ol class="sealed-steps">
-            <li>Add the Captain&rsquo;s and First Mate&rsquo;s starting shares.</li>
-            <li>If the HCEs&rsquo; share is above 60%, transfer any shortfall below 3,000 GP to the Swabs from the Captain.</li>
-            <li>Recalculate the HCE share. At 70% or more, choose Mutiny and enter zero.</li>
-            <li>Otherwise choose Top-Heavy pass if the starting share exceeded 60%, or Pass at 60% or below.
-              Subtract the penalty or fee from the Captain&rsquo;s adjusted allocation to find net gold.</li>
-          </ol>
         </div>
 
       </div>
@@ -231,6 +233,7 @@
     <section class="card hidden" id="sec-results">
       <h2>Final Reckoning</h2>
       <div id="resultHeadline" class="result-headline"></div>
+      <p class="small" id="attemptLabel"></p>
       <p class="payout"><strong id="netGold"></strong> <span id="goldUse"></span></p>
 
       <h3>Why did this happen?</h3>
@@ -244,7 +247,6 @@
 
       <details id="resultMath">
         <summary>Show the math</summary>
-        <p class="small" id="attemptLabel"></p>
         <h3 id="allocationHeading">Proposed allocation (GP)</h3>
         <table class="data-table" id="resultAllocTable" aria-labelledby="allocationHeading">
           <thead><tr><th scope="col">Group</th><th scope="col">Gross</th><th scope="col">Shift</th><th scope="col">Final</th></tr></thead>
@@ -277,13 +279,15 @@
     <section class="card hidden" id="sec-summary">
       <h2>Discussion Board Summary</h2>
       <p class="small">
-        Copy your results before refreshing. Each replay adds another entry.
+        Copy your results before refreshing or leaving, which erases every attempt.
+        To add another entry, choose Try another strategy.
         Paste the summary into your LMS discussion post and write your explanation there.
         If the clipboard is blocked, select the text in the box below.
       </p>
       <div class="summary-actions">
         <button class="btn" id="copyBtn">Copy Discussion Summary</button>
         <button class="btn btn-ghost" id="printBtn">Print / Save as PDF</button>
+        <button class="btn btn-ghost" id="summaryPlayAgainBtn">Try another strategy</button>
       </div>
       <div class="copy-status" id="copyStatus" aria-live="polite"></div>
       <pre id="summary"></pre>
@@ -298,6 +302,6 @@
     <span>Cutlasses &amp; Compensation: An ERISA Compliance Game on the High Seas · a teaching simulation on profit-sharing allocation, nondiscrimination, and early-distribution penalties. Made by Eric McKee.</span>
   </footer>
 
-  <script src="app.js?v=voyage4"></script>
+  <script src="app.js?v=voyage5"></script>
 </body>
 </html>
