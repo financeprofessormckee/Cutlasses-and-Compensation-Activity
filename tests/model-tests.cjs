@@ -1,6 +1,7 @@
 'use strict';
 
-// Model tests for the compliance engine in app.js. Node only, no dependencies.
+// Model tests for the compliance engine in app.js and for the page that shows
+// its results. Node only, no dependencies.
 // Run with: node tests/model-tests.cjs
 //
 // Expected values are worked out by hand from the rules in the README
@@ -218,34 +219,54 @@ test('evaluating a plan does not change the shared scenario or formulas', () => 
   assert.equal(JSON.stringify([M.BASE_SCENARIO, M.CREW, M.FORMULAS]), before);
 });
 
+const markup = readFileSync(require.resolve('../index.html'), 'utf8');
+
 // Give each voyage its own page state. Run the real event handlers with just
-// the controls they use. The browser supplies the number field's validity.
-function startVoyage() {
+// the controls they use, each starting the way index.html marks it up. The
+// browser supplies the number field's validity, the clipboard and printing.
+function startVoyage({ window = {}, navigator = {} } = {}) {
   const elements = new Map();
-  function element(value = '') {
+  // The element in focus, the text selected and the section scrolled to the top.
+  const view = {};
+  function element(value = '', tag = '') {
     const handlers = {};
+    const attributes = {};
+    const headings = {};
     const el = {
-      value, validity: { valid: true },
+      value, validity: { valid: true }, disabled: /\sdisabled\b/.test(tag),
       addEventListener(type, handler) { handlers[type] = handler; },
-      fire(type) { handlers[type](); },
-      hidden: false,
+      fire(type) { return handlers[type](); },
+      hidden: /class="[^"]*\bhidden\b/.test(tag),
       classList: {
-        add() { el.hidden = true; },
-        remove() { el.hidden = false; },
-        toggle(_, force) { el.hidden = force; },
+        add(name) { if (name === 'hidden') el.hidden = true; },
+        remove(name) { if (name === 'hidden') el.hidden = false; },
+        toggle(name, force) { if (name === 'hidden') el.hidden = force; },
       },
-      nextElementSibling: { appendChild() {} },
-      querySelector: () => element(),
-      setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
+      nextElementSibling: { appendChild(line) { el.printed = line.textContent; } },
+      querySelector(selector) { return headings[selector] ||= element(); },
+      getAttribute: name => attributes[name] ?? null,
+      setAttribute(name, text) { attributes[name] = text; },
+      removeAttribute(name) { delete attributes[name]; },
+      focus() { view.focused = el; },
+      select() { view.selected = el; },
+      scrollIntoView({ block }) { if (block === 'start') view.top = el; },
     };
     return el;
   }
   function get(id) {
-    if (!elements.has(id)) elements.set(id, element());
+    if (!elements.has(id)) {
+      // In a browser, a missing or repeated id breaks the page.
+      const tags = markup.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`, 'g')) || [];
+      assert.equal(tags.length, 1, `elements in index.html with id="${id}"`);
+      elements.set(id, element('', tags[0]));
+    }
     return elements.get(id);
   }
-  const formulas = Object.keys(M.FORMULAS).map(element);
-  const distributions = Object.keys(M.DISTRIBUTIONS).map(element);
+  // The choices are the ones on the page, so app.js has to know their values.
+  const choices = name => [...markup.matchAll(new RegExp(`<input type="radio" name="${name}" value="([^"]*)"`, 'g'))]
+    .map(([, value]) => element(value));
+  const formulas = choices('formula');
+  const distributions = choices('distribution');
   const document = {
     ...element(),
     getElementById: get,
@@ -256,15 +277,16 @@ function startVoyage() {
     })[selector],
   };
   const source = readFileSync(require.resolve('../app.js'), 'utf8');
-  vm.runInNewContext(source, { document, window: {} }, { filename: 'app.js' });
+  vm.runInNewContext(source, { document, window, navigator }, { filename: 'app.js' });
   document.fire('DOMContentLoaded');
   function choose(group, value) {
     const input = group.find(el => el.value === value);
-    input.checked = true;
+    for (const el of group) el.checked = el === input;
     input.fire('change');
   }
   return {
-    get, formulas, distributions,
+    get, view, choose, formulas, distributions,
+    begin() { get('beginBtn').fire('click'); },
     plan(formula, distribution) {
       choose(formulas, formula);
       choose(distributions, distribution);
@@ -283,6 +305,7 @@ function startVoyage() {
       get('toSummary').fire('click');
       return get('summary').textContent.split('\n\n').slice(1);
     },
+    copy() { return get('copyBtn').fire('click'); },
   };
 }
 
@@ -401,4 +424,485 @@ test('a student can leave an unstarted replay and return to the summary without 
   assert.equal(attempts.length, 2);
   assert.equal(attempts[0], first);
   assert.match(attempts[1], /^Attempt 2 \| Standard Pro-Rata \| Bury the Treasure/);
+});
+
+// The tests below follow a student through the page. They check its figures,
+// its verdicts and what each button does, with only a few key words, so the page
+// can be reworded. Their figures come from EXPECTED above. To confirm them by
+// hand, start from the split printed on each choice (1% is 1,000 GP) and take
+// the four numbered steps beside the forecast:
+//
+//                            Pro-Rata   Disparity  Age-Weighted  Officers'
+//   1. Captain + First Mate  40 + 20    50 + 14    58 + 10       60 + 12
+//                            60%        64%        68%           72%
+//   2. above 60%?            no         yes        yes           yes
+//      the Swabs start with  20,000     2,000      12,000        1,000
+//      topped up to 3,000    -          + 1,000    -             + 2,000
+//      the Captain keeps     40,000     49,000     58,000        58,000
+//   3. Captain + First Mate  60%        63%        68%           70%, fails
+//   4. cash, less 10%        36,000     44,100     52,200        0
+//      rollover, less 1,000  39,000     48,000     57,000        0
+const NAMES = { captain: 'Captain', mate: 'First Mate', swabs: 'Swabs', deckhands: 'Deckhands' };
+const LABELS = {
+  prorata: 'Standard Pro-Rata', disparity: 'Permitted Disparity',
+  ageweight: 'Age-Weighted', officers: "Officers' Premium",
+  tortuga: 'Cash out in Tortuga', bury: 'Bury the Treasure (rollover)',
+};
+const OUTCOMES = Object.keys(EXPECTED).flatMap(key => ['tortuga', 'bury'].map(dist => [key, dist]));
+
+const gold = n => n.toLocaleString('en-US');
+const officersHold = alloc => alloc.captain + alloc.mate;
+// The words a student reads in some markup, on one line, with straight apostrophes.
+const words = part => part.replace(/<[^>]*>/g, ' ')
+  .replace(/&rsquo;|’/g, "'").replace(/&frac12;/g, '½').replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ').trim();
+// The percentages and amounts among them, in order: "60%", "3,000 GP".
+const figures = part => words(part).match(/\d[\d,]*(?:%| GP| gold pieces)/g) || [];
+// A table as rows of cells, none of them blank. A browser prints anything left
+// between the rows, such as the commas of a forgotten join, above the table.
+const rows = part => {
+  const row = /<tr[\s\S]*?<\/tr>/g;
+  assert.equal(words(part.replace(row, '')), '', 'text between the table rows');
+  const table = part.match(row).map(cells => cells.match(/<t[hd][\s\S]*?<\/t[hd]>/g).map(words));
+  assert.ok(table.flat().every(cell => cell), `blank cell in ${JSON.stringify(table)}`);
+  return table;
+};
+// The part of index.html inside the first element with this class or id.
+const inside = (tag, name) => markup
+  .match(new RegExp(`<${tag} [^>]*"(?:[^"]* )?${name}(?: [^"]*)?"[^>]*>([\\s\\S]*?)</${tag}>`))[1];
+// The title or the description printed on one of the choices.
+const onChoice = (value, part) => words(markup
+  .match(new RegExp(`value="${value}"[\\s\\S]*?class="choice-row__${part}">([\\s\\S]*?)</span>`))[1]);
+// The verdicts a student can forecast, as the page words them.
+const FORECASTS = Object.fromEntries([...markup.matchAll(/<option value="([^"]+)">([^<]*)<\/option>/g)]
+  .map(([, status, text]) => [status, words(text)]));
+
+test('the ledger printed on the page is the crew the code holds', () => {
+  const [, ...ledger] = rows(inside('table', 'ledger-table'));
+  const crew = Object.values(M.CREW);
+  assert.deepEqual(ledger, [
+    ...crew.map(({ name, age, salary }) => [name, String(age), gold(salary)]),
+    ['Total ship payroll', gold(crew.reduce((total, { salary }) => total + salary, 0))],
+  ]);
+});
+
+test('the rules printed on the page are the ones the audit applies', () => {
+  const rules = M.BASE_SCENARIO;
+  const percent = share => `${Number((100 * share).toFixed(1))}%`;
+  const topHeavy = percent(rules.topHeavyThreshold);
+  const failure = percent(rules.mutinyThreshold);
+  const minimum = `${gold(rules.minimumContribution)} GP`;
+  // Pay the Captain a share of 100 GP: a cash-out then loses the penalty in
+  // percent, a rollover loses the fee, and a failed plan leaves nothing.
+  const pay = (dist, mutiny = false) => M.computeDistribution({ mutiny, finalAlloc: { captain: 100 } }, dist);
+  const penalty = `${pay('tortuga').deduction}%`;
+  const fee = `${gold(pay('bury').deduction)} GP`;
+  const nothing = `${pay('bury', true).net} GP`;
+
+  // The figures in each part of the page, leaving out repeats. They are compared
+  // all at once, so changing a rule in the code lists every place to update.
+  const given = part => [...new Set(figures(part))];
+  const items = part => part.match(/<li>[\s\S]*?<\/li>/g);
+  const code = items(inside('ul', 'rules-list'));
+  const steps = items(inside('ol', 'sealed-steps'));
+  assert.deepEqual({
+    introduction: given(inside('p', 'intro')),
+    objectives: given(inside('section', 'sec-welcome')),
+    ledger: given(inside('div', 'ledger-block__value')),
+    code: code.map(given),
+    cashOut: given(onChoice('tortuga', 'sub')),
+    rollover: given(onChoice('bury', 'sub')),
+    steps: steps.map(given),
+    noteUnderResults: given(inside('div', 'reminder-box')),
+  }, {
+    introduction: [`${gold(rules.pool)} gold pieces`],
+    objectives: [penalty],
+    ledger: [`${gold(rules.pool)} GP`],
+    code: [[topHeavy, minimum], [failure, nothing], [penalty]],
+    cashOut: [penalty],
+    rollover: [fee],
+    steps: [[], [topHeavy, minimum], [failure], [topHeavy]],
+    noteUnderResults: [failure],
+  });
+
+  // Two plans land exactly on a line, so its wording matters: Pro-Rata is not
+  // above 60%, and Officers' Premium is at 70% or more.
+  const above = new RegExp(`(more than|above|over|exceed\\w*) ${topHeavy}`, 'i');
+  const orMore = new RegExp(`${failure} or more|at least ${failure}`, 'i');
+  for (const rule of [code[0], steps[1], steps[3]]) assert.match(words(rule), above);
+  for (const rule of [code[1], steps[2]]) assert.match(words(rule), orMore);
+
+  // The code takes the 10% from every cash-out. That is the printed rule only
+  // while the Captain is under 59½.
+  assert.match(words(code[2]), new RegExp(`\\b${M.CREW.captain.age}\\b.*before age 59½`));
+  assert.ok(M.CREW.captain.age < 59.5);
+
+  const text = words(markup);
+  assert.match(text, new RegExp(`1% of the pool equals ${gold(rules.pool / 100)} GP`));
+  const { captain, mate } = EXPECTED.prorata.gross;
+  assert.match(text, new RegExp(`payroll split assigns ${gold(captain)} GP to the Captain and ${gold(mate)} GP each`));
+});
+
+test('each choice prints the split the audit uses', () => {
+  const { formulas, distributions } = startVoyage();
+  assert.deepEqual([...formulas, ...distributions].map(({ value }) => [value, onChoice(value, 'title')]), [
+    ['prorata', 'A. Standard Pro-Rata'],
+    ['disparity', 'B. Permitted Disparity'],
+    ['ageweight', 'C. Age-Weighted'],
+    ['officers', "D. Officers' Premium"],
+    ['tortuga', '1. Cash out in Tortuga'],
+    ['bury', '2. Bury the Treasure'],
+  ]);
+  for (const { value, printed } of formulas) {
+    // At 1,000 GP for each 1%, "Captain 50%, First Mate 14%, Swabs 2%, Deckhands 34%"
+    // has to give the Gross column of the audit.
+    const split = printed.split(', ').map(share => share.match(/^(.+) (\d+)%$/).slice(1));
+    assert.deepEqual(split.map(([name, percent]) => [name, 1000 * percent]),
+      Object.keys(NAMES).map(who => [NAMES[who], EXPECTED[value].gross[who]]), value);
+  }
+});
+
+test('each split does what its description on the page says', () => {
+  const crew = Object.keys(M.CREW);
+  const payroll = crew.reduce((total, who) => total + M.CREW[who].salary, 0);
+  // The Captain earns 40,000 of the 100,000 payroll, or 40%. The other groups earn 20% each.
+  const pay = who => M.CREW[who].salary / payroll;
+  const share = (key, who) => M.FORMULAS[key].shares[who];
+
+  assert.match(onChoice('prorata', 'sub'), /proportional to .*salary/i);
+  for (const who of crew) close(share('prorata', who), pay(who), `pro-rata share of the ${who}`);
+
+  assert.match(onChoice('disparity', 'sub'), /higher pay.*larger Deckhand share/);
+  // The Captain gets 50% on 40% of the pay, and the Deckhands 34% on 20%.
+  assert.ok(share('disparity', 'captain') > pay('captain'));
+  assert.ok(share('disparity', 'deckhands') > pay('deckhands'));
+
+  assert.match(onChoice('ageweight', 'sub'), /weight for the oldest/);
+  // The Captain, the oldest at 55, gets 58% on 40% of the pay. The First Mate,
+  // next at 45, is not checked: 10% on 20% of the pay is no extra weight.
+  assert.ok(crew.every(who => who === 'captain' || M.CREW[who].age < M.CREW.captain.age));
+  assert.ok(share('ageweight', 'captain') > pay('captain'));
+
+  assert.match(onChoice('officers', 'sub'), /higher combined share/);
+  // 72%, against 60%, 64% and 68%.
+  for (const key of ['prorata', 'disparity', 'ageweight']) {
+    assert.ok(officersHold(M.FORMULAS.officers.shares) > officersHold(M.FORMULAS[key].shares), key);
+  }
+});
+
+// What the audit screen has to say. The styles are its green, amber and red.
+const VERDICTS = {
+  safe: { says: /passed without a Top-Heavy warning/, style: 'win' },
+  'top-heavy': { says: /passed with a Top-Heavy warning/, style: 'ok' },
+  mutiny: { says: /failed/, style: 'bad' },
+};
+// What becomes of the Captain's share: where it goes, what is lost on the way
+// (words, then figures) and what the other distribution would have given.
+const PAYOUTS = {
+  tortuga: {
+    use: /now.*repairs/, loss: /10%.*penalty/, lost: e => ['10%', `${gold(e.final.captain / 10)} GP`],
+    instead: /rollover.*retirement/, other: e => e.bury,
+  },
+  bury: {
+    use: /retirement.*No cash/, loss: /1,000 GP.*fee/, lost: () => ['1,000 GP'],
+    instead: /cash.*repairs/, other: e => e.tortuga,
+  },
+  // A failed plan pays nothing, however the Captain asked to take it.
+  mutiny: {
+    use: /forfeited/, loss: /forfeit/, lost: e => [`${gold(e.final.captain)} GP`],
+    instead: /still leave the Captain with/, other: () => 0,
+  },
+};
+const payoutOf = (key, dist) => PAYOUTS[EXPECTED[key].status === 'mutiny' ? 'mutiny' : dist];
+
+test('the audit screen shows the hand-worked result of all eight outcomes', () => {
+  // One page, replayed, so a figure left over from the last audit would show.
+  const page = startVoyage();
+  const text = id => words(page.get(id).textContent);
+  const table = id => rows(page.get(id).innerHTML);
+  OUTCOMES.forEach(([key, dist], i) => {
+    const plan = `${key} + ${dist}`;
+    const { gross, final, status, [dist]: net } = EXPECTED[key];
+    const payout = payoutOf(key, dist);
+    if (i > 0) page.replay();
+    page.plan(key, dist);
+    page.forecast(status, String(net));
+    page.commit();
+
+    assert.match(text('resultHeadline'), VERDICTS[status].says, plan);
+    assert.equal(page.get('resultHeadline').className, `result-headline result-headline--${VERDICTS[status].style}`, plan);
+    assert.equal(text('netGold'), `${gold(net)} GP`, plan);
+    assert.match(text('goldUse'), payout.use, plan);
+    // An exact forecast reads the same in both columns.
+    assert.deepEqual(table('predictionCheckBody').map(([, ...cells]) => cells), [
+      [FORECASTS[status], FORECASTS[status]],
+      [`${gold(net)} GP`, `${gold(net)} GP`],
+    ], plan);
+
+    // Show the math starts closed, even if the student left it open last time.
+    assert.equal(page.get('resultMath').open, false, plan);
+    page.get('resultMath').open = true;
+    assert.equal(text('attemptLabel'), `Attempt ${i + 1} · ${LABELS[key]} + ${LABELS[dist]}`, plan);
+    assert.match(text('allocationHeading'), status === 'mutiny' ? /^Rejected/ : /^Crew allocation/, plan);
+    // Shift is what each group gained or gave up, so every row adds across.
+    const row = (name, before, after) => [name, gold(before), gold(after - before), gold(after)];
+    assert.deepEqual(table('resultAllocBody'), [
+      ...Object.keys(NAMES).map(who => row(NAMES[who], gross[who], final[who])),
+      row('HCE total', officersHold(gross), officersHold(final)),
+    ], plan);
+    const [kept, loss, left] = table('resultCaptainBody');
+    assert.deepEqual([kept[1], loss[1], left[1]],
+      [`${gold(final.captain)} GP`, `−${gold(final.captain - net)} GP`, `${gold(net)} GP`], plan);
+    assert.match(loss[0], payout.loss, plan);
+    assert.match(text('alternative'), payout.instead, plan);
+    assert.deepEqual(figures(text('alternative')), [`${gold(payout.other(EXPECTED[key]))} GP`], plan);
+  });
+
+  // The summary then lists all eight in order, each with its own payout.
+  const records = page.summary();
+  assert.equal(records.length, 8);
+  OUTCOMES.forEach(([key, dist], i) => {
+    const net = `${gold(EXPECTED[key][dist])} GP`;
+    assert.ok(records[i].startsWith(`Attempt ${i + 1} | ${LABELS[key]} | ${LABELS[dist]}\n`), records[i]);
+    assert.ok(records[i].endsWith(dist === 'tortuga'
+      ? ` | Cash now ${net} | Retirement 0 GP` : ` | Cash now 0 GP | Retirement ${net}`), records[i]);
+  });
+});
+
+test('the explanation gives the rule that decided each plan, with its figures', () => {
+  // Every figure in the explanation, in order, and the words that settle the plan.
+  const reasons = {
+    // 40 + 20 = 60%, which is not above 60%.
+    prorata: [['60%', '60%'], /Only a share above 60%/],
+    // 50 + 14 = 64%. The Swabs' 2,000 GP is 1,000 short. (49,000 + 14,000) / 100,000 = 63%.
+    disparity: [['64%', '1,000 GP', '3,000 GP', '63%', '70%'], /transfer 1,000 GP to the Swabs.* 63%, below the 70%/],
+    // 58 + 10 = 68%, and the Swabs already have 12,000 GP.
+    ageweight: [['68%', '70%', '3,000 GP'], /68% .*below the 70%.*no gold changed hands/],
+    // 60 + 12 = 72%. The Swabs' 1,000 GP is 2,000 short. (58,000 + 12,000) / 100,000 = 70%.
+    officers: [['72%', '2,000 GP', '3,000 GP', '70%'], /transfer 2,000 GP to the Swabs.* 70%, enough to trigger mutiny/],
+  };
+  for (const [key, dist] of OUTCOMES) {
+    const page = startVoyage();
+    page.plan(key, dist);
+    page.forecast('safe', '0');
+    page.commit();
+    const why = words(page.get('ruleEvidence').textContent);
+    const [decided, says] = reasons[key];
+    const { loss, lost } = payoutOf(key, dist);
+    assert.deepEqual(figures(why), [...decided, ...lost(EXPECTED[key])], why);
+    assert.match(why, says);
+    assert.match(why, loss);
+  }
+});
+
+test('the forecast table sets what the student picked beside what the audit found', () => {
+  assert.deepEqual(Object.keys(FORECASTS), ['safe', 'top-heavy', 'mutiny']);
+  for (const [status, picked] of Object.entries(FORECASTS)) {
+    const page = startVoyage();
+    page.plan('disparity', 'tortuga');
+    page.forecast(status, '45000');
+    page.commit();
+    assert.deepEqual(rows(page.get('predictionCheckBody').innerHTML).map(([, ...cells]) => cells), [
+      [picked, FORECASTS['top-heavy']],
+      ['45,000 GP', '44,100 GP'],
+    ]);
+  }
+});
+
+test('the forecast stays locked until both levers are chosen, in either order and on a replay', () => {
+  const page = startVoyage();
+  const locked = () => ['predictionStatus', 'predictionNet', 'finalizeBtn'].map(id => page.get(id).disabled);
+  const prompt = () => page.get('predictionChoice').textContent;
+  const formula = [page.formulas, 'disparity'];
+  const distribution = [page.distributions, 'bury'];
+  // On the second and third rounds, a lever left over from the last attempt
+  // would unlock the forecast early.
+  for (const [first, second] of [[formula, distribution], [distribution, formula], [formula, distribution]]) {
+    assert.deepEqual(locked(), [true, true, true]);
+    page.choose(...first);
+    assert.deepEqual(locked(), [true, true, true], `only ${first[1]} chosen`);
+    assert.match(prompt(), /^Choose one formula and one distribution/);
+    page.choose(...second);
+    assert.deepEqual(locked(), [false, false, true], `${second[1]} chosen second`);
+    assert.ok(prompt().includes(`${LABELS.disparity} + ${LABELS.bury}`), prompt());
+    page.forecast('top-heavy', '48000');
+    page.commit();
+    page.replay();
+  }
+});
+
+test('a lever changed after the forecast keeps the forecast and is the one audited', () => {
+  const page = startVoyage();
+  page.plan('officers', 'tortuga');
+  page.forecast('mutiny', '0');
+  page.plan('ageweight', 'bury');
+  assert.ok(page.get('predictionChoice').textContent.includes(`${LABELS.ageweight} + ${LABELS.bury}`));
+  assert.equal(page.get('finalizeBtn').disabled, false);
+  page.commit();
+  assert.deepEqual(rows(page.get('predictionCheckBody').innerHTML).map(([, ...cells]) => cells), [
+    [FORECASTS.mutiny, FORECASTS['top-heavy']],
+    ['0 GP', '57,000 GP'],
+  ]);
+});
+
+test('a forecast outside 0 to 100,000 GP is refused, with the reason, until it is corrected', () => {
+  // The browser judges the entry by these limits: whole numbers from 0 to the pool.
+  const { pool } = M.BASE_SCENARIO;
+  const field = markup.match(/<input id="predictionNet"[^>]*>/)[0];
+  for (const limit of ['type="number"', 'min="0"', `max="${pool}"`, 'step="1"']) assert.ok(field.includes(limit), limit);
+
+  const page = startVoyage();
+  const net = page.get('predictionNet');
+  const hint = () => page.get('finalizeHint').textContent;
+  const reason = new RegExp(`whole number from 0 to ${pool}\\b`);
+  page.plan('prorata', 'tortuga');
+  assert.doesNotMatch(hint(), reason);
+  page.forecast('safe', '100001', false);
+  // Neither the reason nor the lock may go away when a lever changes.
+  for (const dist of ['tortuga', 'bury']) {
+    page.choose(page.distributions, dist);
+    assert.equal(net.getAttribute('aria-invalid'), 'true');
+    assert.match(hint(), reason);
+    assert.equal(page.get('finalizeBtn').disabled, true);
+  }
+  page.forecast('safe', '39000');
+  assert.equal(net.getAttribute('aria-invalid'), 'false');
+  assert.match(hint(), /Commit when you are ready/);
+  assert.equal(page.get('finalizeBtn').disabled, false);
+
+  // A replay left with a bad entry does not mark the next one's empty field.
+  page.commit();
+  page.replay();
+  page.plan('prorata', 'tortuga');
+  page.forecast('safe', '-1', false);
+  page.returnToSummary();
+  page.replay();
+  assert.equal(net.getAttribute('aria-invalid'), null);
+  assert.match(hint(), /^Choose both levers/);
+});
+
+test('each step opens its screen, closes the last one and moves focus to the new heading', () => {
+  const page = startVoyage();
+  const screens = ['sec-welcome', 'sec-game', 'sec-results', 'sec-summary'];
+  const open = () => screens.filter(id => !page.get(id).hidden);
+  function arrivesAt(screen, heading = page.get(screen).querySelector('h2')) {
+    assert.equal(page.view.focused, heading, `focus on ${screen}`);
+    assert.equal(heading.tabIndex, -1, 'a heading takes focus only with a tabindex');
+    assert.equal(page.view.top, page.get(screen), `${screen} scrolled into view`);
+  }
+  assert.deepEqual(open(), ['sec-welcome']);
+  page.begin();
+  assert.deepEqual(open(), ['sec-game']);
+  arrivesAt('sec-game');
+  page.plan('ageweight', 'bury');
+  page.forecast('top-heavy', '57000');
+  page.commit();
+  assert.deepEqual(open(), ['sec-results']);
+  arrivesAt('sec-results', page.get('resultHeadline'));
+  page.summary();
+  assert.deepEqual(open(), ['sec-results', 'sec-summary']);
+  arrivesAt('sec-summary');
+  page.replay();
+  assert.deepEqual(open(), ['sec-game']);
+  arrivesAt('sec-game');
+  page.returnToSummary();
+  assert.deepEqual(open(), ['sec-results', 'sec-summary']);
+  arrivesAt('sec-summary');
+});
+
+test('returning from a replay shows every recorded attempt, even if the summary was never opened', () => {
+  const page = startVoyage();
+  for (const [key, dist] of [['disparity', 'tortuga'], ['ageweight', 'bury']]) {
+    page.plan(key, dist);
+    page.forecast('top-heavy', '50000');
+    page.commit();
+    page.replay();
+  }
+  page.returnToSummary();
+  const [, first, second] = page.get('summary').textContent.split('\n\n');
+  assert.match(first, /^Attempt 1 \| Permitted Disparity \| [\s\S]*, 44,100 GP net\n/);
+  assert.match(second, /^Attempt 2 \| Age-Weighted \| [\s\S]*, 57,000 GP net\n/);
+});
+
+test('the summary on the page can be copied whole, or printed', async () => {
+  const copied = [];
+  let prints = 0;
+  const page = startVoyage({
+    window: { print() { prints += 1; } },
+    navigator: { clipboard: { async writeText(text) { copied.push(text); } } },
+  });
+  page.plan('disparity', 'tortuga');
+  page.forecast('top-heavy', '44100');
+  page.commit();
+  page.replay();
+  page.plan('officers', 'bury');
+  page.forecast('mutiny', '0');
+  page.commit();
+  page.summary();
+  await page.copy();
+  assert.deepEqual(copied, [page.get('summary').textContent]);
+  assert.match(copied[0], /^CUTLASSES & COMPENSATION \| 100,000 GP\n\nAttempt 1 \| [\s\S]+\n\nAttempt 2 \| /);
+  assert.match(page.get('copyStatus').textContent, /copied/);
+  assert.equal(page.get('summaryFallback').hidden, true);
+  page.get('printBtn').fire('click');
+  assert.equal(prints, 1);
+});
+
+test('when the browser blocks copying, the summary is ready to copy by hand', async () => {
+  const refuses = { clipboard: { writeText: async () => { throw new Error('NotAllowedError'); } } };
+  // The second browser has no clipboard to ask.
+  for (const navigator of [refuses, {}]) {
+    const page = startVoyage({ navigator });
+    const box = page.get('summaryFallback');
+    const label = page.get('fallbackLabel');
+    const status = () => page.get('copyStatus').textContent;
+    page.plan('prorata', 'bury');
+    page.forecast('safe', '39000');
+    page.commit();
+    page.summary();
+    assert.deepEqual([box.hidden, label.hidden, status()], [true, true, '']);
+    await page.copy();
+    assert.deepEqual([box.hidden, label.hidden], [false, false]);
+    assert.equal(box.value, page.get('summary').textContent);
+    assert.equal(page.view.focused, box);
+    assert.equal(page.view.selected, box);
+    assert.match(status(), /blocked/);
+    // Once the browser allows it, copying again puts the box away.
+    navigator.clipboard = { async writeText() {} };
+    await page.copy();
+    assert.deepEqual([box.hidden, label.hidden], [true, true]);
+    assert.match(status(), /copied/);
+  }
+});
+
+test('the usage counts say what was pressed, never what was chosen or forecast', async () => {
+  // The welcome screen promises that choices and forecasts stay in the tab.
+  async function countsFor(formula, distribution, status, net) {
+    const counts = [];
+    const page = startVoyage({ window: { goatcounter: { count: sent => counts.push({ ...sent }) } } });
+    page.begin();
+    page.plan(formula, distribution);
+    page.forecast(status, net);
+    page.commit();
+    page.summary();
+    await page.copy();
+    page.replay();
+    return counts;
+  }
+  const counts = await countsFor('prorata', 'tortuga', 'safe', '36000');
+  // Marked as events, so none of them adds to the page visits.
+  assert.deepEqual(counts.map(({ path, event }) => [path, event]),
+    [['start', true], ['complete', true], ['copy-summary', true], ['play-again', true]]);
+  assert.deepEqual(await countsFor('ageweight', 'bury', 'top-heavy', '57000'), counts);
+  assert.deepEqual(await countsFor('officers', 'bury', 'safe', '100000'), counts);
+});
+
+test('a usage counter that fails does not stop the voyage', () => {
+  const page = startVoyage({ window: { goatcounter: { count() { throw new Error('blocked'); } } } });
+  page.begin();
+  page.plan('disparity', 'bury');
+  page.forecast('top-heavy', '48000');
+  page.commit();
+  assert.equal(page.get('netGold').textContent, '48,000 GP');
+  assert.equal(page.summary().length, 1);
 });
