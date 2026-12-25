@@ -32,8 +32,8 @@
       <h1>Cutlasses &amp; Compensation</h1>
       <p class="subtitle">An ERISA Compliance Game on the High Seas</p>
       <p class="epigraph">
-        "Every man shall have an equal vote in affairs of moment; he shall have an equal title
-        to the fresh provisions, or strong liquors&hellip; and shall use them at pleasure."
+        "Every Man has a Vote in Affairs of Moment; has equal Title to the fresh Provisions,
+        or strong Liquors, at any Time seized, and may use them at Pleasure&hellip;"
         <span class="epigraph-source">Articles of Bartholomew Roberts, c.&nbsp;1720</span>
       </p>
       <p class="intro">
@@ -50,7 +50,7 @@
     <section class="card" id="sec-welcome">
       <h2>Your Charge</h2>
       <p class="small">
-        Allow 10&ndash;15 minutes for one voyage. Choose a split and decide how the Captain
+        Allow 10&ndash;15 minutes for one voyage. Choose a compensation plan and decide how the Captain
         takes the money. Predict the audit result and the Captain&rsquo;s net gold.
         A failed plan still gives you a result to explain. Replay is optional.
       </p>
@@ -114,7 +114,7 @@
               plunder, the plan is top-heavy. Swabs must receive at least 3,000 GP, funded out of
               the Captain&rsquo;s share.</li>
             <li><strong>Mutiny threshold:</strong> if HCEs take 70% or more (after any top-heavy
-              fix), the plan fails nondiscrimination. The crew throws you overboard. The Captain gets 0 GP. No distribution takes place.</li>
+              fix), the plan fails nondiscrimination. The crew throws you and the other officers overboard. The Captain gets 0 GP.</li>
             <li><strong>Early withdrawal penalty:</strong> the Captain is 55. A cash distribution
               before age 59&frac12; loses 10% to the Governor.</li>
           </ul>
@@ -126,7 +126,7 @@
 
           <div class="lever-section" role="radiogroup" aria-labelledby="formulaLabel">
               <h4 class="lever-h4" id="formulaLabel">Phase 1 · Allocation Formula</h4>
-            <p class="lever-help">These invented splits let you compare incentives. Real plans calculate shares under different rules.</p>
+            <p class="lever-help">These invented plans are simplified to allow comparison.</p>
 
               <label class="choice-row">
               <input type="radio" name="formula" value="prorata" />
@@ -140,7 +140,7 @@
               <input type="radio" name="formula" value="disparity" />
               <span class="choice-row__label">
                 <span class="choice-row__title">B. Permitted Disparity</span>
-                <span class="choice-row__sub">A bonus for higher pay, with a larger Deckhand share in this example</span>
+                <span class="choice-row__sub">A bonus for higher pay, with a larger Deckhand share</span>
               </span>
             </label>
 
@@ -148,7 +148,7 @@
               <input type="radio" name="formula" value="ageweight" />
               <span class="choice-row__label">
                 <span class="choice-row__title">C. Age-Weighted</span>
-                <span class="choice-row__sub">Extra weight for the oldest participant</span>
+                <span class="choice-row__sub">Extra weight for the oldest participants</span>
               </span>
             </label>
 
@@ -177,7 +177,7 @@
               <input type="radio" name="distribution" value="bury" />
               <span class="choice-row__label">
                 <span class="choice-row__title">2. Bury the Treasure</span>
-                <span class="choice-row__sub">Rollover for retirement after a 1,000 GP fee. No cash for repairs today.</span>
+                <span class="choice-row__sub">Rollover for retirement after a 1,000 GP fee to make a secure treasure map. No cash for repairs today.</span>
               </span>
             </label>
           </div>
@@ -186,7 +186,7 @@
             <h4 class="lever-h4" id="predictionLabel">Phase 3 · Make Your Forecast</h4>
             <p class="lever-help" id="predictionChoice">Choose one formula and one distribution. The audit remains sealed while you decide.</p>
 
-            <label class="field-label" for="predictionStatus">Predict the compliance state</label>
+            <label class="field-label" for="predictionStatus">Predict how the crew will react</label>
             <select id="predictionStatus" disabled>
               <option value="">Choose a forecast&hellip;</option>
               <option value="safe">Pass</option>
@@ -217,9 +217,9 @@
           </div>
           <ol class="sealed-steps">
             <li>Add the Captain&rsquo;s and First Mate&rsquo;s starting shares.</li>
-            <li>Above 60%, transfer any shortfall below 3,000 GP to the Swabs from the Captain.</li>
+            <li>If the HCEs&rsquo; share is above 60%, transfer any shortfall below 3,000 GP to the Swabs from the Captain.</li>
             <li>Recalculate the HCE share. At 70% or more, choose Mutiny and enter zero.</li>
-            <li>Otherwise choose Top-Heavy pass if the starting share exceeded 60%, or Pass if it didn&rsquo;t.
+            <li>Otherwise choose Top-Heavy pass if the starting share exceeded 60%, or Pass at 60% or below.
               Subtract the penalty or fee from the Captain&rsquo;s adjusted allocation to find net gold.</li>
           </ol>
         </div>
