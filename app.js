@@ -227,7 +227,7 @@ function updatePredictionPanel() {
   $("predictionStatus").disabled = !readyForPrediction;
   $("predictionNet").disabled = !readyForPrediction;
   $("predictionChoice").textContent = readyForPrediction
-    ? `Your committed choices will be ${selectedChoicesText()}. The audit remains sealed until you commit.`
+    ? `Your choices will be ${selectedChoicesText()}. The audit remains sealed until you commit.`
     : "Choose one formula and one distribution. The audit remains sealed while you decide.";
 }
 
@@ -301,7 +301,7 @@ function renderCaptainTable(result) {
   const alloc = result.allocation;
   const dist = result.distribution;
   const captainRows = [
-    ["Captain's allocation after minimum", fmtGP(alloc.finalAlloc.captain)],
+    ["Captain's allocation", fmtGP(alloc.finalAlloc.captain)],
     [dist.deductionLabel, "−" + fmtGP(dist.deduction).replace("−", "")],
     ["<strong>Captain's Net Gold</strong>", `<strong>${fmtGP(dist.net)}</strong>`],
   ];
@@ -316,7 +316,7 @@ function explainResult({ allocation: a, distribution: d }) {
   if (!a.topHeavy) {
     reasons.push(`The Captain and First Mate together received ${gross} of the gold. Only a share above ${fmtPct(BASE_SCENARIO.topHeavyThreshold)} triggers a Top-Heavy warning.`);
   } else if (!a.topHeavyAdjustment) {
-    reasons.push(`The Captain and First Mate’s combined share of ${gross} triggered a warning but stayed below the ${limit} mutiny threshold. The Swabs already met the ${minimum} minimum, so no gold changed hands.`);
+    reasons.push(`The Captain and First Mate’s combined share of ${gross} triggered a warning but stayed below the ${limit} mutiny threshold. The Swabs already met the ${minimum} minimum, so no adjustment was needed.`);
   } else {
     reasons.push(`The Captain and First Mate initially claimed ${gross} of the gold. The Captain had to transfer ${fmtGP(a.topHeavyAdjustment)} to the Swabs to meet the ${minimum} minimum.`);
     const final = fmtPct(a.hcePctFinal);
@@ -358,7 +358,7 @@ function renderResults(result) {
   const alternate = computeDistribution(allocation, other);
   $("alternative").textContent = allocation.mutiny
     ? "Changing the distribution alone would still leave the Captain with 0 GP."
-    : "With the same split, " + (other === "bury" ? "a rollover would leave " : "a cash payment would provide ") +
+    : "With the same distribution among the crew, " + (other === "bury" ? "a rollover would leave " : "a cash payment would provide ") +
       fmtGP(alternate.net) + (other === "bury" ? " for retirement." : " for repairs today.");
 }
 

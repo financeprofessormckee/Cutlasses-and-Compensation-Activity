@@ -677,7 +677,7 @@ test('the explanation gives the rule that decided each plan, with its figures', 
     // 50 + 14 = 64%. The Swabs' 2,000 GP is 1,000 short. (49,000 + 14,000) / 100,000 = 63%.
     disparity: [['64%', '1,000 GP', '3,000 GP', '63%', '70%'], /transfer 1,000 GP to the Swabs.* 63%, below the 70%/],
     // 58 + 10 = 68%, and the Swabs already have 12,000 GP.
-    ageweight: [['68%', '70%', '3,000 GP'], /68% .*below the 70%.*no gold changed hands/],
+    ageweight: [['68%', '70%', '3,000 GP'], /68% .*below the 70%.*no adjustment was needed/],
     // 60 + 12 = 72%. The Swabs' 1,000 GP is 2,000 short. (58,000 + 12,000) / 100,000 = 70%.
     officers: [['72%', '2,000 GP', '3,000 GP', '70%'], /transfer 2,000 GP to the Swabs.* 70%, enough to trigger mutiny.*failed nondiscrimination/],
   };
