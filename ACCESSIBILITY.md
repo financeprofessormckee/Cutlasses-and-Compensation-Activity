@@ -60,7 +60,7 @@ Related criteria share a row when the evidence applies to all of them. Supports 
 | 2.5.7 | Dragging Movements | AA | Supports | Every action works without dragging. |
 | 2.5.8 | Target Size | AA | Supports | Radio labels, buttons, form fields and Show the math provide targets at least 24 by 24 CSS pixels. |
 | 3.2.6 | Consistent Help | A | Not Applicable | No repeated help mechanism. |
-| 3.3.7 | Redundant Entry | A | Not Applicable | Replay is optional. Each new choice calls for its own forecast. |
+| 3.3.7 | Redundant Entry | A | Not Applicable | Replay is optional. Each new choice calls for its own forecast. Refreshing the page keeps finished attempts. |
 | 3.3.8 | Accessible Authentication | AA | Not Applicable | No authentication. |
 
 ## ADA Title II

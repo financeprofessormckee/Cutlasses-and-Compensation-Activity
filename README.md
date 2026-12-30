@@ -25,7 +25,7 @@ The percentages, the 60% and 70% lines, the 3,000 GP minimum and the penalty are
 
 ### Sharing results
 
-The summary screen lists every attempt with its forecast and result. Students can copy it as plain text or print it, then paste it into a discussion post and write their explanation there. Copy the summary before refreshing the page: a refresh clears it.
+The summary screen lists every attempt with its forecast and result. Students can copy it as plain text or print it, then paste it into a discussion post and write their explanation there. A refresh keeps finished attempts, but closing the tab clears them, so copy the summary first.
 
 ### Accessibility
 

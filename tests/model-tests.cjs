@@ -224,7 +224,7 @@ const markup = readFileSync(require.resolve('../index.html'), 'utf8');
 // Give each voyage its own page state. Run the real event handlers with just
 // the controls they use, each starting the way index.html marks it up. The
 // browser supplies the number field's validity, the clipboard and printing.
-function startVoyage({ window = {}, navigator = {} } = {}) {
+function startVoyage({ window = {}, navigator = {}, saves = new Map() } = {}) {
   const elements = new Map();
   // The element in focus, the text selected and the section scrolled to the top.
   const view = {};
@@ -277,7 +277,13 @@ function startVoyage({ window = {}, navigator = {} } = {}) {
     })[selector],
   };
   const source = readFileSync(require.resolve('../app.js'), 'utf8');
-  vm.runInNewContext(source, { document, window, navigator }, { filename: 'app.js' });
+  // `saves` plays the part of the tab's sessionStorage, which outlives a refresh.
+  const sessionStorage = {
+    getItem: key => saves.get(key) ?? null, setItem(key, value) { saves.set(key, value); },
+  };
+  // Run what waits for the page to finish loading straight away.
+  window.addEventListener ||= (type, handler) => { if (type === 'load') handler(); };
+  vm.runInNewContext(source, { document, window, navigator, sessionStorage }, { filename: 'app.js' });
   document.fire('DOMContentLoaded');
   function choose(group, value) {
     const input = group.find(el => el.value === value);
@@ -892,9 +898,47 @@ test('the usage counts say what was pressed, never what was chosen or forecast',
   const counts = await countsFor('prorata', 'tortuga', 'safe', '36000');
   // Marked as events, so none of them adds to the page visits.
   assert.deepEqual(counts.map(({ path, event }) => [path, event]),
-    [['start', true], ['complete', true], ['copy-summary', true], ['play-again', true]]);
+    [['cutlasses/start', true], ['cutlasses/complete', true], ['cutlasses/copy-summary', true], ['cutlasses/play-again', true]]);
   assert.deepEqual(await countsFor('ageweight', 'bury', 'top-heavy', '57000'), counts);
   assert.deepEqual(await countsFor('officers', 'bury', 'safe', '100000'), counts);
+});
+
+test('a refresh keeps every finished attempt and counts no second audit', () => {
+  const saves = new Map();
+  const before = startVoyage({ saves });
+  before.begin();
+  before.plan('ageweight', 'bury');
+  before.forecast('top-heavy', '57000');
+  before.commit();
+  before.replay();
+  before.plan('officers', 'tortuga');
+  before.forecast('safe', '0');
+  before.commit();
+  const summary = before.summary();
+  before.replay();                       // an unfinished third attempt is not kept
+  before.plan('prorata', 'bury');
+
+  const counts = [];
+  const after = startVoyage({ saves, window: { goatcounter: { count: sent => counts.push(sent.path) } } });
+  assert.deepEqual(['sec-welcome', 'sec-game', 'sec-results', 'sec-summary'].map(id => after.get(id).hidden),
+    [true, true, false, false]);
+  assert.deepEqual(counts, ['cutlasses/resume']);
+  assert.match(after.get('attemptLabel').textContent, /^Attempt 2 /);
+  assert.deepEqual(after.summary(), summary);
+  after.replay();
+  after.plan('disparity', 'bury');
+  after.forecast('top-heavy', '48000');
+  after.commit();
+  assert.match(after.get('attemptLabel').textContent, /^Attempt 3 /);
+  assert.deepEqual(after.summary().slice(0, 2), summary);
+});
+
+test('unreadable saved attempts are ignored', () => {
+  for (const bad of ['{', '{}', '[null]', '[{"formula":"plunder"}]',
+    '[{"formula":"prorata","distribution":"bury","predictionStatus":"<b>","predictionNet":1}]']) {
+    const page = startVoyage({ saves: new Map([['cutlasses-attempts-v1', bad]]) });
+    assert.deepEqual(['sec-welcome', 'sec-results'].map(id => page.get(id).hidden), [false, true], bad);
+  }
 });
 
 test('setting sail clears choices the browser refilled when it reopened the tab', () => {

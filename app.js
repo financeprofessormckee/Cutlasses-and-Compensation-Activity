@@ -1,13 +1,15 @@
 /* Cutlasses & Compensation: An ERISA Compliance Game on the High Seas
-   All state lives in JS for the current page load. Anonymous analytics are
-   optional; student choices remain in memory and are never sent or stored. */
+   Finished attempts are kept in this tab's sessionStorage so a refresh does not
+   lose them, and closing the tab clears them. Student choices are never sent.
+   Anonymous analytics are optional. */
 
 /* ----------------------------- Analytics ----------------------------- */
 
 function trackEvent(path, title) {
   try {
     if (window.goatcounter && typeof window.goatcounter.count === "function") {
-      window.goatcounter.count({ path, title, event: true });
+      // Every activity shares one GoatCounter site, so name this one.
+      window.goatcounter.count({ path: "cutlasses/" + path, title, event: true });
     }
   } catch (e) {
     /* analytics must never break the game */
@@ -333,7 +335,6 @@ function explainResult({ allocation: a, distribution: d }) {
 }
 
 function renderResults(result) {
-  trackEvent("complete", "Revealed audit");
   const { allocation, distribution, status } = result;
   const headline = $("resultHeadline");
   const kind = { safe: "win", "top-heavy": "ok", mutiny: "bad" }[status];
@@ -458,9 +459,64 @@ function commitAttempt() {
   state.attempts.push({
     result, predictionStatus: state.predictionStatus, predictionNet: state.predictionNet,
   });
+  saveAttempts();
+  trackEvent("complete", "Revealed audit");
   renderResults(result);
   hide("sec-game");
   openSection("sec-results", $("resultHeadline"));
+}
+
+/* --------------------------- Surviving a refresh --------------------------- */
+
+const SAVE_KEY = "cutlasses-attempts-v1";
+
+// Keep only what the student entered. Results are worked out again on return.
+function saveAttempts() {
+  try {
+    sessionStorage.setItem(SAVE_KEY, JSON.stringify(state.attempts.map((record) => ({
+      formula: record.result.allocation.formulaKey,
+      distribution: record.result.distribution.distributionKey,
+      predictionStatus: record.predictionStatus,
+      predictionNet: record.predictionNet,
+    }))));
+  } catch (e) {
+    /* storage blocked: the activity still works, but a refresh starts over */
+  }
+}
+
+function loadAttempts() {
+  try {
+    const entries = JSON.parse(sessionStorage.getItem(SAVE_KEY)) || [];
+    return entries.map(({ formula, distribution, predictionStatus, predictionNet }) => {
+      if (!["safe", "top-heavy", "mutiny"].includes(predictionStatus) || !Number.isFinite(predictionNet)) {
+        throw new Error("Unreadable saved attempt");
+      }
+      return { result: evaluatePlan(formula, distribution), predictionStatus, predictionNet };
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
+// After a refresh, show the last audit and the summary of every finished attempt.
+function restoreAttempts() {
+  const attempts = loadAttempts();
+  if (attempts.length === 0) return;
+  const { result, predictionStatus, predictionNet } = attempts[attempts.length - 1];
+  Object.assign(state, {
+    attempts, predictionStatus, predictionNet,
+    formula: result.allocation.formulaKey,
+    distribution: result.distribution.distributionKey,
+    attemptNumber: attempts.length,
+    committed: true,
+  });
+  renderResults(result);
+  renderSummary();
+  hide("sec-welcome");
+  show("sec-results");
+  show("sec-summary");
+  // The counter loads separately, so wait for it.
+  window.addEventListener("load", () => trackEvent("resume", "Returned after a refresh"));
 }
 
 // The second click of a double-click can land on a button that the first click
@@ -539,6 +595,7 @@ if (typeof document !== "undefined") {
 
     updatePredictionPanel();
     updateFinalizeButton();
+    restoreAttempts();
   });
 }
 
